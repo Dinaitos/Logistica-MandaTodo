@@ -60,9 +60,13 @@ const previous = imported.at(-1)?.pr;
 if (!previous || Number(imported.at(-1).match[1]) !== nextNumber - 1) {
   throw new Error('Falta una PR anterior; no se altera el orden histórico.');
 }
-const base = stage.base ?? previous.head.ref;
 
-execFileSync('git', ['fetch', 'origin', previous.head.ref], { stdio: 'inherit' });
+// El head de una PR puede haber sido eliminado después del merge. La rama base
+// de la PR anterior sí permanece como rama encadenada y ya contiene el merge,
+// por lo que debe usarse como punto de partida y como base de la nueva PR.
+const previousBase = stage.base ?? previous.base.ref;
+
+execFileSync('git', ['fetch', 'origin', previousBase], { stdio: 'inherit' });
 execFileSync('git', ['fetch', '--no-tags', source, 'main', 'MVP-1'], { stdio: 'inherit' });
 execFileSync('git', ['cat-file', '-e', `${stage.sha}^{commit}`], { stdio: 'inherit' });
 const existingRemoteBranch = execFileSync(
@@ -74,11 +78,11 @@ if (existingRemoteBranch) {
   execFileSync('git', ['fetch', 'origin', stage.branch], { stdio: 'inherit' });
   const existingRef = `refs/remotes/origin/${stage.branch}`;
   execFileSync('git', ['merge-base', '--is-ancestor', stage.sha, existingRef]);
-  execFileSync('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${previous.head.ref}`, existingRef]);
+  execFileSync('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${previousBase}`, existingRef]);
 } else {
   execFileSync('git', ['config', 'user.name', 'github-actions[bot]']);
   execFileSync('git', ['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com']);
-  execFileSync('git', ['checkout', '-b', stage.branch, `refs/remotes/origin/${previous.head.ref}`], { stdio: 'inherit' });
+  execFileSync('git', ['checkout', '-b', stage.branch, `refs/remotes/origin/${previousBase}`], { stdio: 'inherit' });
   const merge = spawnSync('git', ['merge', '--no-ff', '--no-edit', stage.sha], { stdio: 'inherit' });
   if (merge.status !== 0) {
     const unmerged = execFileSync('git', ['diff', '--name-only', '--diff-filter=U'], { encoding: 'utf8' })
@@ -106,6 +110,6 @@ const body = [
 ].join('\n');
 const created = await api(`/repos/${owner}/${repo}/pulls`, {
   method: 'POST',
-  body: JSON.stringify({ title, head: stage.branch, base, body }),
+  body: JSON.stringify({ title, head: stage.branch, base: previousBase, body }),
 });
 console.log(`PR ${created.number} creada: ${created.html_url}`);
